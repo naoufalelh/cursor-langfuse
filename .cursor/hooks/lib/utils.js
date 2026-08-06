@@ -8,21 +8,59 @@
  * @returns {Promise<object>} Parsed JSON object from stdin
  */
 export async function readStdin() {
-  return new Promise((resolve, reject) => {
-    let data = '';
-    process.stdin.setEncoding('utf8');
-    process.stdin.on('data', (chunk) => {
-      data += chunk;
-    });
-    process.stdin.on('end', () => {
-      try {
-        resolve(JSON.parse(data));
-      } catch (e) {
-        reject(new Error(`Failed to parse JSON from stdin: ${e.message}`));
-      }
-    });
+  const raw = await new Promise((resolve, reject) => {
+    const chunks = [];
+    process.stdin.on('data', (chunk) => chunks.push(chunk));
+    process.stdin.on('end', () => resolve(Buffer.concat(chunks)));
     process.stdin.on('error', reject);
   });
+
+  const text = decodeStdin(raw).trim();
+
+  try {
+    return JSON.parse(text);
+  } catch (e) {
+    // Report the byte count and leading bytes: an encoding mismatch is
+    // otherwise invisible, since a BOM occupies no visible column.
+    const leadingBytes = raw.subarray(0, 4).toString('hex');
+    throw new Error(
+      `Failed to parse JSON from stdin (${raw.length} bytes, starting 0x${leadingBytes}): ${e.message}`
+    );
+  }
+}
+
+/**
+ * Decode raw stdin bytes into a string JSON.parse can accept
+ *
+ * Buffering bytes instead of setting an encoding up front lets us strip a byte
+ * order mark and detect UTF-16. JSON.parse rejects both, and on Windows a
+ * producer that writes UTF-8-with-BOM or UTF-16 is common enough to hit.
+ * @param {Buffer} buf - Raw bytes read from stdin
+ * @returns {string} Decoded text
+ */
+function decodeStdin(buf) {
+  // UTF-8 BOM
+  if (buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf) {
+    return buf.subarray(3).toString('utf8');
+  }
+
+  // UTF-16 LE BOM
+  if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) {
+    return buf.subarray(2).toString('utf16le');
+  }
+
+  // UTF-16 BE BOM - swap byte order, as Node only decodes LE
+  if (buf.length >= 2 && buf[0] === 0xfe && buf[1] === 0xff) {
+    return Buffer.from(buf.subarray(2)).swap16().toString('utf16le');
+  }
+
+  // BOM-less UTF-16 LE: the payload always starts with an ASCII character, so
+  // a NUL in the second byte means two-byte code units.
+  if (buf.length >= 2 && buf[0] !== 0x00 && buf[1] === 0x00) {
+    return buf.toString('utf16le');
+  }
+
+  return buf.toString('utf8');
 }
 
 /**
@@ -72,9 +110,22 @@ export function generateSessionId(workspaceRoots) {
   // Use the first workspace root as the session identifier
   // Extract just the folder name for cleaner session names
   const root = workspaceRoots[0];
-  const folderName = root.split('/').pop() || root;
+  const folderName = basename(root) || root;
   
   return `cursor-${folderName}`;
+}
+
+/**
+ * Extract the last segment of a path
+ * Handles POSIX (/) and Windows (\) separators, since Cursor reports paths in
+ * whichever form the host OS uses
+ * @param {string} filePath - The file or directory path
+ * @returns {string} The last path segment, or an empty string if there is none
+ */
+export function basename(filePath) {
+  if (!filePath) return '';
+  
+  return filePath.split(/[\\/]/).filter(Boolean).pop() || '';
 }
 
 /**

@@ -4,6 +4,7 @@
  */
 
 import {
+  basename,
   calculateEditStats,
   getFileExtension,
   formatDuration,
@@ -180,7 +181,7 @@ export function handleBeforeReadFile(trace, input) {
 
   trace
     .span({
-      name: `Read: ${input.file_path?.split("/").pop() || "file"}`,
+      name: `Read: ${basename(input.file_path) || "file"}`,
       input: { file_path: input.file_path, extension },
       metadata: { generation_id: input.generation_id, file_extension: extension },
     })
@@ -193,7 +194,7 @@ export function handleBeforeReadFile(trace, input) {
 export function handleAfterFileEdit(trace, input) {
   const extension = getFileExtension(input.file_path);
   const editStats = calculateEditStats(input.edits);
-  const fileName = input.file_path?.split("/").pop() || "file";
+  const fileName = basename(input.file_path) || "file";
 
   trace
     .span({
@@ -234,7 +235,7 @@ export function handleStop(trace, input) {
 
 export function handleBeforeTabFileRead(trace, input) {
   const extension = getFileExtension(input.file_path);
-  const fileName = input.file_path?.split("/").pop() || "file";
+  const fileName = basename(input.file_path) || "file";
 
   trace
     .span({
@@ -250,7 +251,7 @@ export function handleBeforeTabFileRead(trace, input) {
 export function handleAfterTabFileEdit(trace, input) {
   const extension = getFileExtension(input.file_path);
   const editStats = calculateEditStats(input.edits);
-  const fileName = input.file_path?.split("/").pop() || "file";
+  const fileName = basename(input.file_path) || "file";
 
   trace
     .span({
